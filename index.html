@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NIKO-CORE</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;800&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+
+    <style>
+        :root {
+            --bg: #020202;
+            --panel: #0b1015;
+            --cyan: #00f3ff;
+            --cyan-dim: rgba(0, 243, 255, 0.1);
+            --red: #ff003c;
+            --gold: #ffd700;
+            --text: #ffffff;
+            --border: 1px solid rgba(0, 243, 255, 0.3);
+        }
+
+        * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+        
+        body {
+            margin: 0; padding: 10px;
+            background: var(--bg); color: var(--text);
+            font-family: 'Rajdhani', sans-serif;
+            height: 100vh; overflow: hidden;
+            display: flex; flex-direction: column;
+        }
+
+        /* --- HEADER --- */
+        .header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 10px 15px; background: var(--panel); border: var(--border);
+            border-radius: 6px; margin-bottom: 10px;
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.05);
+        }
+        .logo { 
+            font-size: 1.4rem; color: var(--cyan); 
+            font-weight: 800; letter-spacing: 2px;
+            display: flex; align-items: center; gap: 10px;
+            text-shadow: 0 0 10px var(--cyan-dim);
+        }
+        .sys-badge {
+            font-size: 0.65rem; background: var(--cyan-dim); 
+            padding: 2px 6px; border: 1px solid var(--cyan);
+            color: var(--cyan); border-radius: 4px;
+        }
+
+        /* --- MAIN LAYOUT --- */
+        .main-container {
+            display: grid; grid-template-rows: 1fr auto; gap: 10px;
+            height: 100%; overflow: hidden;
+        }
+
+        /* --- VISUAL FEED --- */
+        .viewport {
+            position: relative; background: #000; border: var(--border);
+            border-radius: 6px; overflow: hidden;
+            display: flex; align-items: center; justify-content: center;
+            flex: 1;
+        }
+
+        video {
+            position: absolute; width: 100%; height: 100%; object-fit: cover;
+            opacity: 0.85; 
+        }
+
+        /* Mirror effect for Front Camera */
+        video.mirrored { transform: scaleX(-1); }
+        
+        canvas {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+        }
+
+        /* Loading Overlay */
+        .loader {
+            position: absolute; top:50%; left:50%; transform:translate(-50%, -50%);
+            font-family: 'JetBrains Mono'; color: var(--cyan);
+            background: rgba(0,0,0,0.9); padding: 25px; border: 1px solid var(--cyan);
+            z-index: 100; text-align: center; box-shadow: 0 0 30px var(--cyan-dim);
+        }
+
+        /* --- CONTROLS & LOGS (REORDERED) --- */
+        .data-panel {
+            height: 240px; display: flex; flex-direction: column; gap: 8px;
+        }
+
+        /* Button Grid (Now on Top) */
+        .control-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+            height: 50px;
+        }
+
+        button {
+            background: rgba(0, 243, 255, 0.05); 
+            border: 1px solid var(--cyan); color: var(--cyan);
+            font-family: 'Rajdhani'; font-weight: 700; font-size: 1.1rem;
+            text-transform: uppercase; cursor: pointer; letter-spacing: 1px;
+            transition: all 0.3s; 
+            clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+        }
+        button:hover { background: var(--cyan); color: #000; box-shadow: 0 0 15px var(--cyan); }
+        button:active { transform: scale(0.98); }
+
+        /* Logs Container */
+        .logs-container {
+            background: var(--panel); border: var(--border);
+            border-radius: 6px; padding: 10px;
+            flex: 1; display: flex; flex-direction: column; overflow: hidden;
+        }
+        
+        .logs-header {
+            font-size: 0.8rem; color: #888; border-bottom: 1px solid #333;
+            margin-bottom: 5px; padding-bottom: 5px; display: flex; justify-content: space-between;
+        }
+
+        .logs-scroll {
+            flex: 1; overflow-y: scroll; /* Force scrollbar */
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem; scroll-behavior: smooth;
+        }
+        
+        /* Custom Scrollbar */
+        .logs-scroll::-webkit-scrollbar { width: 4px; }
+        .logs-scroll::-webkit-scrollbar-track { background: #111; }
+        .logs-scroll::-webkit-scrollbar-thumb { background: var(--cyan); border-radius: 2px; }
+
+        .log-entry { 
+            margin-bottom: 4px; padding: 4px; border-left: 2px solid #333;
+            animation: slideIn 0.2s ease-out; display: flex; align-items: center;
+        }
+        .log-entry:hover { background: #111; border-left-color: var(--cyan); }
+        .t-stamp { color: #555; margin-right: 8px; font-size: 0.7rem; }
+        .t-high { color: var(--cyan); font-weight: bold; }
+        .t-warn { color: var(--red); }
+        .t-sys { color: var(--gold); }
+
+        .db-status {
+            font-size: 0.7rem; color: #666; text-align: right; margin-top: 2px;
+        }
+
+        @keyframes slideIn { from { opacity:0; transform:translateX(-10px); } to { opacity:1; transform:translateX(0); } }
+
+        /* Mobile Adjustments */
+        @media (max-width: 600px) {
+            .logo span { font-size: 1.1rem; }
+            .data-panel { height: 260px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <div class="logo">
+        <i class="fas fa-robot"></i> 
+        <span>NIKO<span style="color:#fff;">CORE</span></span>
+        <span class="sys-badge">CODEX</span>
+    </div>
+    <div style="text-align:right;">
+        <div style="font-family:'JetBrains Mono'; font-size:0.7rem; color:var(--cyan);">
+            <i class="fas fa-wifi"></i> LINKED
+        </div>
+        <div id="sys-stat" style="font-size:0.6rem; color:#00f3ff;">SYSTEM READY</div>
+    </div>
+</div>
+
+<div class="main-container">
+    <div class="viewport">
+        <video id="video" playsinline muted autoplay></video>
+        <canvas id="canvas"></canvas>
+        <div id="loader" class="loader">
+            <i class="fas fa-circle-notch fa-spin" style="font-size: 2rem;"></i><br><br>
+            INITIALIZING NIKO-CORE...<br>
+            <span style="font-size:0.7rem; color:#666;">LOADING LITE NEURAL MODEL</span>
+        </div>
+    </div>
+
+    <div class="data-panel">
+        <div class="control-grid">
+            <button onclick="switchCamera()">
+                <i class="fas fa-sync-alt"></i> FLIP CAM
+            </button>
+            <button onclick="clearData()">
+                <i class="fas fa-trash-alt"></i> RESET CONSOLE
+            </button>
+        </div>
+
+        <div class="logs-container">
+            <div class="logs-header">
+                <span><i class="fas fa-terminal"></i> EVENT LOGS</span>
+                <span id="obj-counter" style="color:var(--cyan);">SCANNING AREA...</span>
+            </div>
+            <div class="logs-scroll" id="log-box">
+                </div>
+            <div class="db-status" id="db-stat">LOCAL_DB: 0 ENTRIES</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- LOCAL CACHE SYSTEM FOR MODELS (No Re-downloading) ---
+    const originalFetch = window.fetch;
+    window.fetch = async function(...args) {
+        const req = new Request(...args);
+        // Intercept Model Weights and JSONs
+        if (req.url.includes('storage.googleapis.com') || req.url.includes('tfjs-models') || req.url.includes('model.json') || req.url.includes('.bin')) {
+            try {
+                const cache = await caches.open('niko-model-cache-v1');
+                const cachedRes = await cache.match(req);
+                if (cachedRes) {
+                    return cachedRes; // Load from Local Cache directly
+                }
+                const res = await originalFetch(...args);
+                if (res.status === 200) {
+                    cache.put(req, res.clone()); // Save to Cache for next time
+                }
+                return res;
+            } catch (e) {
+                return originalFetch(...args);
+            }
+        }
+        return originalFetch(...args);
+    };
+
+    // --- NIKO CORE CONFIGURATION ---
+    const config = {
+        scoreThreshold: 0.60, // Stronger confidence needed
+        maxLogs: 100,
+        focalLength: 600      // Est. Focal Length for Distance Calc
+    };
+
+    // Standard Real-World Heights (in meters) for Distance Calc
+    const REAL_HEIGHTS = {
+        'person': 1.7, 'cat': 0.3, 'dog': 0.5, 'car': 1.5,
+        'bus': 3.0, 'truck': 3.0, 'cup': 0.1, 'chair': 1.0,
+        'laptop': 0.3, 'cell phone': 0.15, 'bottle': 0.25
+    };
+
+    let video = document.getElementById('video');
+    let canvas = document.getElementById('canvas');
+    let ctx = canvas.getContext('2d');
+    let logBox = document.getElementById('log-box');
+    let model = null;
+    let stream = null;
+    let facingMode = 'environment';
+    let isFrontCam = false;
+
+    // --- SYSTEM BOOT ---
+    async function initSystem() {
+        sysLog("Booting NIKO-CORE v12...", "norm");
+        updateDBStatus();
+        
+        try {
+            await startCamera();
+            sysLog("Optical Sensors Online.", "high");
+            
+            // Check cache & Load Model
+            sysLog("Checking Local Storage / Cache for Model...", "sys");
+            model = await cocoSsd.load({ base: 'lite_mobilenet_v2' }); 
+            
+            document.getElementById('loader').style.display = 'none';
+            sysLog("Neural Network Active. Model Cached Locally!", "high");
+            
+            predictLoop();
+        } catch (err) {
+            sysLog("ERR: " + err.message, "warn");
+        }
+    }
+
+    // --- CAMERA ENGINE ---
+    async function startCamera() {
+        if(stream) stream.getTracks().forEach(t => t.stop());
+
+        const constraints = {
+            video: {
+                facingMode: facingMode,
+                width: { ideal: 1920 }, // Max Res for Detail
+                height: { ideal: 1080 }
+            },
+            audio: false
+        };
+
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        video.srcObject = stream;
+        
+        // Handle Mirroring CSS
+        isFrontCam = facingMode === 'user';
+        if(isFrontCam) {
+            video.classList.add('mirrored');
+        } else {
+            video.classList.remove('mirrored');
+        }
+
+        return new Promise(resolve => {
+            video.onloadedmetadata = () => {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                resolve();
+            };
+        });
+    }
+
+    function switchCamera() {
+        facingMode = facingMode === 'user' ? 'environment' : 'user';
+        startCamera();
+        sysLog(`Camera Switched > ${facingMode.toUpperCase()}`, "sys");
+    }
+
+    // --- INTELLIGENCE LOOP ---
+    async function predictLoop() {
+        if(!model) return;
+
+        // 1. Detect
+        const predictions = await model.detect(video, 10, config.scoreThreshold); // Max 10 objs
+        
+        // 2. Clear
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // 3. Mirror Context if Front Cam
+        ctx.save();
+        if(isFrontCam) {
+            ctx.translate(canvas.width, 0);
+            ctx.scale(-1, 1);
+        }
+
+        // 4. Process
+        processDetections(predictions);
+
+        ctx.restore();
+        requestAnimationFrame(predictLoop);
+    }
+
+    function processDetections(predictions) {
+        document.getElementById('obj-counter').innerText = `[${predictions.length}] TARGETS LOCKED`;
+        
+        predictions.forEach(pred => {
+            const [x, y, w, h] = pred.bbox;
+            const label = pred.class.toUpperCase();
+            
+            // Calculate Distance & Size
+            const realH = REAL_HEIGHTS[pred.class] || 1.0; // Default 1m if unknown
+            const dist = (config.focalLength * realH) / h; // Approx Distance
+            const distStr = dist.toFixed(1) + "m";
+            const sizeStr = `${(w/100).toFixed(1)}x${(h/100).toFixed(1)}`; // Pixel relative size
+
+            // --- 3D & MESH RENDERING ---
+            if (label === 'PERSON' || label === 'DOG' || label === 'CAT' || label === 'HORSE') {
+                // Bio-Organic 3D Mesh
+                drawBioMesh3D(x, y, w, h);
+                drawHUD(x, y, w, h, label, pred.score, distStr, true);
+            } else {
+                // Static Object Tech Box
+                drawTechBox(x, y, w, h);
+                drawHUD(x, y, w, h, label, pred.score, distStr, false);
+            }
+
+            // --- DATABASE LOGGING ---
+            // Only log high confidence or close proximity
+            if(pred.score > 0.75) {
+                saveEvent(label, distStr, pred.score);
+            }
+        });
+    }
+
+    // --- VISUAL FX MODULES (NOW MUCH BIGGER) ---
+
+    function drawHUD(x, y, w, h, label, score, dist, isBio) {
+        const color = isBio ? '#ff003c' : '#00f3ff';
+        const conf = Math.floor(score * 100);
+
+        // Tech Brackets (Much Thicker and Bigger)
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 5; // Increased line width
+        const corner = 40; // Increased corner size
+
+        // Corner 1
+        ctx.beginPath(); ctx.moveTo(x, y+corner); ctx.lineTo(x, y); ctx.lineTo(x+corner, y); ctx.stroke();
+        // Corner 2
+        ctx.beginPath(); ctx.moveTo(x+w-corner, y); ctx.lineTo(x+w, y); ctx.lineTo(x+w, y+corner); ctx.stroke();
+        // Corner 3
+        ctx.beginPath(); ctx.moveTo(x+w, y+h-corner); ctx.lineTo(x+w, y+h); ctx.lineTo(x+w-corner, y+h); ctx.stroke();
+        // Corner 4
+        ctx.beginPath(); ctx.moveTo(x+corner, y+h); ctx.lineTo(x, y+h); ctx.lineTo(x, y+h-corner); ctx.stroke();
+
+        // Label Block (BORO KORE - MUCH BIGGER)
+        ctx.font = '800 32px Rajdhani'; // Much Larger Font
+        const txt = `${label} // ${dist}`;
+        const txtW = ctx.measureText(txt).width;
+        
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y - 45, txtW + 30, 40); // Bigger background block
+        
+        ctx.fillStyle = '#000';
+        ctx.fillText(txt, x + 15, y - 12);
+
+        // Sub-data (Larger text below)
+        ctx.fillStyle = color;
+        ctx.font = '800 18px JetBrains Mono'; // Larger bottom info font
+        ctx.fillText(`CONF:${conf}% | S:${w.toFixed(0)}px`, x, y + h + 25);
+    }
+
+    // Simulated 3D Volumetric Mesh (The "Joined Dot" effect)
+    function drawBioMesh3D(x, y, w, h) {
+        const cx = x + w/2;
+        const cy = y + h/2;
+        const pts = [];
+        const rows = 4;
+        const cols = 3;
+        
+        ctx.fillStyle = 'rgba(255, 0, 60, 0.9)';
+        ctx.strokeStyle = 'rgba(255, 0, 60, 0.4)';
+        ctx.lineWidth = 2; // Thicker mesh lines
+
+        // Generate Grid Points with 3D Bulge Effect
+        for(let r=0; r<=rows; r++) {
+            for(let c=0; c<=cols; c++) {
+                let nx = x + (c * (w/cols));
+                let ny = y + (r * (h/rows));
+                
+                // 3D Distortion: Push points away from center to look spherical
+                let dx = nx - cx;
+                let dy = ny - cy;
+                let dist = Math.sqrt(dx*dx + dy*dy);
+                let maxDist = Math.sqrt((w/2)*(w/2) + (h/2)*(h/2));
+                let factor = 1 + (0.2 * Math.cos((dist/maxDist) * Math.PI/2)); // Bulge factor
+
+                let p3d = {
+                    x: cx + dx * factor,
+                    y: cy + dy * factor
+                };
+                pts.push(p3d);
+
+                // Draw Dot (Bigger dots)
+                ctx.beginPath();
+                ctx.arc(p3d.x, p3d.y, 6, 0, Math.PI*2); // Increased dot radius to 6
+                ctx.fill();
+            }
+        }
+
+        // Connect Dots (Triangulation Mesh)
+        ctx.beginPath();
+        for(let i=0; i<pts.length; i++) {
+            // Connect right
+            if((i+1) % (cols+1) !== 0) {
+                ctx.moveTo(pts[i].x, pts[i].y);
+                ctx.lineTo(pts[i+1].x, pts[i+1].y);
+            }
+            // Connect down
+            if(i + (cols+1) < pts.length) {
+                ctx.moveTo(pts[i].x, pts[i].y);
+                ctx.lineTo(pts[i+(cols+1)].x, pts[i+(cols+1)].y);
+            }
+            // Diagonal (Cross) for 3D look
+             if((i+1) % (cols+1) !== 0 && i + (cols+1) < pts.length) {
+                ctx.moveTo(pts[i].x, pts[i].y);
+                ctx.lineTo(pts[i+(cols+1)+1].x, pts[i+(cols+1)+1].y);
+             }
+        }
+        ctx.stroke();
+    }
+
+    function drawTechBox(x, y, w, h) {
+        // Transparent Fill
+        ctx.fillStyle = 'rgba(0, 243, 255, 0.08)';
+        ctx.fillRect(x, y, w, h);
+        
+        // Center Target (Bigger crosshair)
+        ctx.strokeStyle = 'rgba(0, 243, 255, 0.7)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x + w/2 - 25, y + h/2); ctx.lineTo(x + w/2 + 25, y + h/2);
+        ctx.moveTo(x + w/2, y + h/2 - 25); ctx.lineTo(x + w/2, y + h/2 + 25);
+        ctx.stroke();
+    }
+
+    // --- STORAGE & LOGS ---
+    function sysLog(msg, type) {
+        const time = new Date().toLocaleTimeString('en-US', {hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit'});
+        const div = document.createElement('div');
+        div.className = 'log-entry';
+        
+        let colorClass = type === 'high' ? 't-high' : (type === 'warn' ? 't-warn' : (type === 'sys' ? 't-sys' : ''));
+        
+        div.innerHTML = `<span class="t-stamp">${time}</span><span class="${colorClass}">${msg}</span>`;
+        logBox.appendChild(div);
+
+        // Scroll to bottom logic
+        logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function saveEvent(label, dist, conf) {
+        let db = JSON.parse(localStorage.getItem('niko_core_db') || '[]');
+        const now = Date.now();
+        
+        // Debounce: Don't save same object within 3 seconds
+        const last = db.filter(e => e.label === label).pop();
+        if(last && (now - last.timestamp < 3000)) return;
+
+        const entry = {
+            id: Date.now().toString(36),
+            label: label,
+            distance: dist,
+            confidence: (conf*100).toFixed(1) + '%',
+            timestamp: now
+        };
+
+        db.push(entry);
+        localStorage.setItem('niko_core_db', JSON.stringify(db));
+        
+        updateDBStatus();
+        sysLog(`DB SAVED: ${label} @ ${dist}`, "high");
+    }
+
+    function clearData() {
+        if(confirm("PURGE ALL NEURAL DATA?")) {
+            localStorage.removeItem('niko_core_db');
+            updateDBStatus();
+            sysLog("DATABASE FORMATTED.", "warn");
+        }
+    }
+
+    function updateDBStatus() {
+        let db = JSON.parse(localStorage.getItem('niko_core_db') || '[]');
+        document.getElementById('db-stat').innerText = `LOCAL_DB: ${db.length} ENTRIES`;
+    }
+
+    // Start
+    initSystem();
+
+</script>
+</body>
+</html>
